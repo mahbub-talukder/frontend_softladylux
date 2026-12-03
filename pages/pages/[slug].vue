@@ -5,7 +5,10 @@ import type { StaticPage } from '~/types/api'
 
 const route = useRoute()
 const { api } = useApi()
-const { data: page, error } = await useAsyncData(`page-${route.params.slug}`, () => api<StaticPage>(`/pages/${route.params.slug}/`))
+// v1.12 speed: About / Delivery & Returns / Privacy / Terms are already loaded by the footer; reuse that copy.
+const { data: page, error } = await useAsyncData(`page-${route.params.slug}`, () => api<StaticPage>(`/pages/${route.params.slug}/`), {
+  getCachedData: (key, nuxtApp) => nuxtApp.payload.data[key] ?? (nuxtApp.payload.data['footer-pages'] as StaticPage[] | undefined)?.find((x) => x.slug === route.params.slug)
+})
 if (error.value) throw createError({ statusCode: 404, statusMessage: 'Page not found' })
 useSeoMeta({ title: () => page.value?.title })
 </script>

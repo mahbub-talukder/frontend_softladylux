@@ -20,7 +20,9 @@ const p = computed(() => props.product)
 const variants = computed(() => p.value.variants)
 // Full product (colour photos, stock hints) loads in the background; the card data is enough to choose and buy.
 const detail = ref<ProductDetail | null>(null)
-onMounted(async () => { detail.value = await api<ProductDetail>(`/products/${p.value.slug}/`).catch(() => null) })
+// v1.12: reuses the request the card started on touch / hover when there is one
+const previews = useProductPreview()
+onMounted(async () => { detail.value = await (previews.take(p.value.slug) ?? api<ProductDetail>(`/products/${p.value.slug}/`)).catch(() => null) })
 
 const st = reactive(initialState(variants.value, p.value.image?.color))
 const colours = computed(() => coloursOf(variants.value))

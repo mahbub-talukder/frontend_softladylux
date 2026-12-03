@@ -16,11 +16,15 @@ const { api } = useApi()
 const PAGE = 12
 
 const filters = computed(() => parseQuery(route.query as Record<string, string | string[]>))
-const { data, pending, error, refresh } = await useAsyncData(
+// v1.12 speed: the server renders the full list (SEO); a click in the browser shows the page at once with the
+// skeleton grid below and fills it when the products arrive, instead of holding the old page until then.
+const listing = useAsyncData(
   `listing-${JSON.stringify(props.scope)}`,
   () => api<ProductPage>('/products/', { query: toApiParams(filters.value, props.scope, 1, PAGE) }),
-  { watch: [() => route.query] }
+  { watch: [() => route.query], lazy: true }
 )
+if (import.meta.server) await listing
+const { data, pending, error, refresh } = listing
 const extra = ref<CardProduct[]>([])
 const page = ref(1)
 const loadingMore = ref(false)

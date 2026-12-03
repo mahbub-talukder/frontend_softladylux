@@ -28,11 +28,17 @@ function openBuy() { if (canBuy.value) buy.open(p.value) }
 // v1.12 instant open: the product page paints from this card's data while the full product loads.
 const preview = useProductPreview()
 const remember = () => preview.remember(p.value)
-onBeforeUnmount(() => clearTimeout(timer))
+// Prefetch the full product when the pointer rests on the card (~120 ms, so fast scrolling past fetches nothing)
+// or on the first touch on phones.
+let hoverTimer: ReturnType<typeof setTimeout> | undefined
+const warm = () => preview.prefetch(p.value.slug)
+function hoverIn(e: PointerEvent) { if (e.pointerType === 'mouse') { clearTimeout(hoverTimer); hoverTimer = setTimeout(warm, 120) } }
+const hoverOut = () => clearTimeout(hoverTimer)
+onBeforeUnmount(() => { clearTimeout(timer); clearTimeout(hoverTimer) })
 </script>
 
 <template>
-  <article ref="root" v-reveal class="card-zoom group flex w-full flex-col gap-3">
+  <article ref="root" v-reveal class="card-zoom group flex w-full flex-col gap-3" @pointerenter="hoverIn" @pointerleave="hoverOut" @touchstart.passive="warm" @focusin="warm">
     <StoreTile :src="p.image?.url" :alt="p.image?.alt_text || p.name" :tile-key="p.id" :category="p.category.slug" ratio="3/4" :sizes="'xs:50vw md:33vw lg:25vw'">
       <NuxtLink :to="`/product/${p.slug}`" class="absolute inset-0" :aria-label="p.name" @click="remember" />
       <div class="pointer-events-none absolute left-3.5 top-3.5 flex flex-col items-start gap-1.5">

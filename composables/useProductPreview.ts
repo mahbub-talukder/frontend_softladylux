@@ -2,7 +2,13 @@
 // sizes) to the product page, which paints it at once while the full product loads in the background.
 import type { CardProduct, ProductDetail } from '~/types/api'
 
+// Hover / touch prefetch (v1.12 speed): the full product request starts when the shopper is about to open it. Used
+// once by the product page and only within 30 s, so stock and prices are never stale; checkout re-validates anyway.
+const TTL = 30_000
+const inflight = new Map<string, { p: Promise<ProductDetail>; t: number }>()
+
 export function useProductPreview() {
+  const { api } = useApi()
   const store = useState<Record<string, CardProduct>>('product-preview', () => ({}))
   /** Remember a card's data just before navigating to its product page. */
   function remember(p: CardProduct) { store.value = { ...store.value, [p.slug]: p } }
@@ -19,5 +25,19 @@ export function useProductPreview() {
       related: []
     }
   }
-  return { remember, preview }
+  function prefetch(slug: string) {
+    if (import.meta.server) return
+    const e = inflight.get(slug)
+    if (e && Date.now() - e.t < TTL) return
+    const p = api<ProductDetail>(`/products/${slug}/`)
+    p.catch(() => inflight.delete(slug))
+    inflight.set(slug, { p, t: Date.now() })
+  }
+  /** The prefetched request for this product, if fresh (consumed once). */
+  function take(slug: string): Promise<ProductDetail> | null {
+    const e = inflight.get(slug)
+    inflight.delete(slug)
+    return e && Date.now() - e.t < TTL ? e.p : null
+  }
+  return { remember, preview, prefetch, take }
 }

@@ -64,6 +64,7 @@ interface LdProduct {
   name: string; slug: string; price: string; short_desc?: string; description?: string; image?: LdImage | null; images?: LdImage[]
   sold_out: boolean; variants: { sku: string; price?: string; in_stock?: boolean; color_name?: string; size_label?: string }[]
   breadcrumb: { name: string; slug: string }[]
+  rating?: number; review_count?: number // REV-03 (v1.12)
 }
 /** Return window from the Delivery & Returns page (section 3: requests within 3 days of delivery). */
 export const RETURN_DAYS = 3
@@ -110,7 +111,9 @@ export function productJsonLd(origin: string, p: LdProduct, imageBase = origin, 
     brand: { '@type': 'Brand', name: shop.brand || BRAND },
     description: (p.short_desc || p.description || '').slice(0, 300) || undefined,
     image: pics.length > 1 ? pics : pics[0],
-    offers
+    offers,
+    // REV-03 (v1.12): approved-review average for star rich results (only when there are reviews, as Google requires)
+    ...(p.review_count ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: Number(p.rating ?? 0).toFixed(1), reviewCount: p.review_count, bestRating: 5, worstRating: 1 } } : {})
   }
 }
 

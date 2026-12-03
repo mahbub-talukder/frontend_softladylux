@@ -14,13 +14,15 @@ import { breadcrumbJsonLd, ldScript, productDescription, productJsonLd, productT
 const route = useRoute()
 const { api } = useApi()
 const slug = String(route.params.slug)
-const product = useLazyAsyncData(`product-${slug}`, () => api<ProductDetail>(`/products/${slug}/`))
+const previews = useProductPreview()
+// Reuses the request a card started on hover / touch (prefetch), else fetches now.
+const product = useLazyAsyncData(`product-${slug}`, () => previews.take(slug) ?? api<ProductDetail>(`/products/${slug}/`))
 // Server: wait, so the HTML is complete (SEO) and a missing product is a real 404. Client: don't wait (instant open).
 if (import.meta.server) await product
 const { data: full, error } = product
 if (import.meta.server && (error.value || !full.value)) throw createError({ statusCode: 404, statusMessage: 'Product not found' })
 watch(error, (e) => { if (e) showError({ statusCode: 404, statusMessage: 'Product not found' }) })
-const fromCard = useProductPreview().preview(slug)
+const fromCard = previews.preview(slug)
 const p = computed<ProductDetail | null>(() => full.value ?? fromCard)
 const loadingFull = computed(() => !full.value)
 const { data: s } = await useSiteSettings()
