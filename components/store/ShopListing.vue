@@ -125,7 +125,7 @@ watch(() => data.value?.results, (r) => {
           <div class="mb-3 text-xs font-semibold uppercase tracking-[0.2em]">Colour</div>
           <div class="flex flex-wrap gap-x-3.5 gap-y-1.5">
             <button v-for="c in facets.colours" :key="c.name" type="button" :title="c.name" :aria-label="c.name" class="flex h-11 w-11 items-center justify-center" :aria-pressed="filters.colour.includes(c.name)" @click="update({ colour: toggleIn(filters.colour, c.name) })">
-              <span class="h-7 w-7 rounded-full transition-shadow" :class="filters.colour.includes(c.name) ? 'ring-2 ring-ink ring-offset-2 ring-offset-bg' : 'ring-1 ring-ink/25'" :style="{ backgroundColor: c.hex }" />
+              <span class="h-7 w-7 rounded-full transition-shadow" :class="filters.colour.includes(c.name) ? 'ring-2 ring-ink ring-offset-2 ring-offset-bg' : 'ring-1 ring-ink/25'" :style="{ backgroundColor: swatch(c.hex, c.name) }" />
             </button>
           </div>
           <div class="mt-0.5 text-[13px] text-muted">{{ filters.colour.length ? filters.colour.join(', ') : 'All colours' }}</div>

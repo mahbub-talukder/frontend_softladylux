@@ -5,6 +5,8 @@
 // (adds, opens /checkout with the whole bag). Both stay disabled until every required option is chosen.
 // Phones: bottom sheet with the actions pinned at the bottom. Wider screens: centred two-column card.
 // Dialog behaviour (Esc, backdrop, focus trap and return, scroll lock) comes from StoreDialog.
+// v1.12 CAT-31: the photo swipes left/right through all the product's photos (arrows and dots too) and stays in step
+// with the colour tiles (useColourGallery), like the product page.
 import type { CardProduct, ProductDetail } from '~/types/api'
 import { MAX_QTY } from '~/utils/cart'
 
@@ -31,15 +33,21 @@ const busy = ref(false)
 const live = ref('')
 const full = ref(false)
 
-function pickColour(c: string) {
+function setColour(c: string) {
   st.colour = c
   const left = sizesOf(variants.value, c).filter((s) => !s.disabled)
   if (!left.some((s) => s.label === st.size)) st.size = left.length === 1 ? left[0]!.label : ''
 }
-const hexOf = (c: string) => p.value.colors.find((x) => x.name.toLowerCase() === c.toLowerCase())?.hex || 'transparent'
+// CAT-28 (v1.12): never a transparent swatch (black used to look white)
+const hexOf = (c: string) => swatch(p.value.colors.find((x) => x.name.toLowerCase() === c.toLowerCase())?.hex, c)
 const photoOf = (c: string) => detail.value?.images.find((i) => i.color && i.color.toLowerCase() === c.toLowerCase()) ?? null
 const colourOut = (c: string) => !variants.value.some((v) => v.color_name === c && v.in_stock)
-const photo = computed(() => (st.colour && photoOf(st.colour)) || p.value.image)
+// All photos once the full product has loaded; until then the card photo.
+const photos = computed(() => (detail.value?.images.length ? detail.value.images : (p.value.image ? [p.value.image] : [])))
+// Sold-out colours can't be chosen here, so swiping onto their photos leaves the colour as it is.
+const gallery = useColourGallery(photos, toRef(st, 'colour'), computed(() => colours.value.filter((c) => !colourOut(c))), setColour)
+const pickColour = gallery.pickColour
+const photo = computed(() => photos.value[gallery.active.value] ?? p.value.image)
 const price = computed(() => chosen.value?.price ?? p.value.price)
 const stockNote = computed(() => {
   const v = chosen.value && detail.value?.variants.find((x) => x.id === chosen.value!.id)
@@ -83,7 +91,13 @@ watch(sizeFinder.open, (o) => { if (!o) document.documentElement.style.overflow 
       <!-- Photo with zoom (v1.11 owner request; CAT-27 behaviour): +/−, pinch, Ctrl/⌘ + wheel, double-tap.
            Wider screens: a column beside the options; phones: below the name, whole photo shown (contain). -->
       <div class="hidden self-start bg-cream sm:block">
-        <StoreProductZoom :src="photo?.url" :alt="photo?.alt_text || p.name" :tile-key="p.id" :category="p.category.slug" ratio="3/4" fit="contain" compact />
+        <StoreProductZoom :src="photo?.url" :alt="photo?.alt_text || p.name" :tile-key="p.id" :category="p.category.slug" ratio="3/4" fit="contain" compact :swipe="photos.length > 1" @swipe="gallery.step">
+          <template v-if="photos.length > 1">
+            <button data-zoom-ui type="button" class="buy-arrow left-2" aria-label="Previous photo" @click="gallery.step(-1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+            <button data-zoom-ui type="button" class="buy-arrow right-2" aria-label="Next photo" @click="gallery.step(1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
+            <div class="pointer-events-none absolute bottom-3 left-3 flex gap-1" aria-hidden="true"><span v-for="(im, i) in photos" :key="im.url" class="h-1.5 rounded-full bg-ink/70 transition-all duration-300" :class="i === gallery.active.value ? 'w-4' : 'w-1.5 opacity-40'" /></div>
+          </template>
+        </StoreProductZoom>
       </div>
 
       <div class="flex flex-col gap-5 px-5 pb-5 pt-3 sm:px-7 sm:pt-6">
@@ -95,7 +109,14 @@ watch(sizeFinder.open, (o) => { if (!o) document.documentElement.style.overflow 
           </div>
           <button type="button" class="-mr-2 -mt-1 flex h-11 w-11 flex-none items-center justify-center rounded-full transition-colors hover:bg-cream" aria-label="Close" data-autofocus @click="emit('close')"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
         </div>
-        <StoreProductZoom :src="photo?.url" :alt="photo?.alt_text || p.name" :tile-key="p.id" :category="p.category.slug" ratio="4/3" fit="contain" compact class="-mx-5 bg-cream sm:hidden" />
+        <StoreProductZoom :src="photo?.url" :alt="photo?.alt_text || p.name" :tile-key="p.id" :category="p.category.slug" ratio="4/3" fit="contain" compact :swipe="photos.length > 1" class="-mx-5 bg-cream sm:hidden" @swipe="gallery.step">
+          <template v-if="photos.length > 1">
+            <button data-zoom-ui type="button" class="buy-arrow left-2" aria-label="Previous photo" @click="gallery.step(-1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+            <button data-zoom-ui type="button" class="buy-arrow right-2" aria-label="Next photo" @click="gallery.step(1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
+            <div class="pointer-events-none absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1" aria-hidden="true"><span v-for="(im, i) in photos" :key="im.url" class="h-1.5 rounded-full bg-ink/70 transition-all duration-300" :class="i === gallery.active.value ? 'w-4' : 'w-1.5 opacity-40'" /></div>
+            <span class="sr-only" aria-live="polite">Photo {{ gallery.active.value + 1 }} of {{ photos.length }}</span>
+          </template>
+        </StoreProductZoom>
 
         <!-- Colour -->
         <fieldset v-if="colours.length > 1 || colours[0]" class="flex flex-col gap-2.5">
@@ -164,6 +185,9 @@ watch(sizeFinder.open, (o) => { if (!o) document.documentElement.style.overflow 
 </template>
 
 <style>
+.buy-arrow { position: absolute; top: 50%; display: flex; height: 2.25rem; width: 2.25rem; transform: translateY(-50%); align-items: center; justify-content: center; border-radius: 9999px; background: color-mix(in srgb, var(--color-bg) 88%, transparent); color: var(--color-ink); box-shadow: 0 3px 12px color-mix(in srgb, var(--color-ink) 12%, transparent); transition: background-color 0.2s, transform 0.2s; }
+.buy-arrow:hover { background: var(--color-bg); }
+.buy-arrow:active { transform: translateY(-50%) scale(0.92); }
 @media (prefers-reduced-motion: no-preference) {
   .buy-in { animation: sll-buy-up 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
   @media (min-width: 640px) { .buy-in { animation-name: sll-buy-pop; } }

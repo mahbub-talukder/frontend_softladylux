@@ -10,11 +10,13 @@ const props = withDefaults(defineProps<{
   width?: number; height?: number; sizes?: string; eager?: boolean; artWidth?: string; tint?: string
 }>(), { alt: '', ratio: '3/4', width: 480, height: 640, artWidth: '56%' })
 const cls = computed(() => props.tint || tileClass(props.tileKey))
+// v1.12 CAT-31: lets the product photo show a loader until the (possibly heavy) picture has arrived.
+const emit = defineEmits<{ load: []; error: [] }>()
 </script>
 
 <template>
   <div class="relative overflow-hidden" :class="cls" :style="{ aspectRatio: ratio }">
-    <NuxtImg v-if="src" format="webp" :src="mediaSrc(src)" :alt="alt" :width="width" :height="height" :sizes="sizes" :loading="eager ? 'eager' : 'lazy'" class="media-cover absolute inset-0 h-full w-full" />
+    <NuxtImg v-if="src" format="webp" :src="mediaSrc(src)" :alt="alt" :width="width" :height="height" :sizes="sizes" :loading="eager ? 'eager' : 'lazy'" class="media-cover absolute inset-0 h-full w-full" @load="emit('load')" @error="emit('error')" />
     <div v-else class="absolute inset-0 flex items-center justify-center text-gold" aria-hidden="true">
       <div :style="{ width: artWidth }" class="transition-transform duration-[600ms] group-hover:scale-[1.06]"><StoreArt :kind="artKind(category)" /></div>
     </div>

@@ -13,6 +13,10 @@ const ITEMS: Item[] = [
   { label: 'Products', to: '/admin/products', d: 'M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8', permission: 'products.view' },
   { label: 'Categories', to: '/admin/categories', d: 'M4 6h16M4 12h16M4 18h10', permission: 'products.view' },
   { label: 'Size charts', to: '/admin/size-charts', d: 'M3 17l4-4 3 3 5-6 6 7M3 21h18', permission: 'products.view' },
+  // SRS v1.12 CAT-33: colour library used by the product form's colour chips
+  { label: 'Colours', to: '/admin/colours', d: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11zM9.5 14.5a2.5 2.5 0 0 0 2.5 2.5', permission: 'products.view' },
+  // SRS v1.12 ADM-15: customer review moderation
+  { label: 'Reviews', to: '/admin/reviews', d: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z', permission: 'reviews.manage' },
   // SRS v1.7 CRR-12: Steadfast courier dashboard, pickups and returns
   { label: 'Courier', to: '/admin/courier', d: 'M1 6h13v10H1zM14 9h4l4 4v3h-8zM5 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', permission: 'courier.view' },
   { label: 'Inventory', to: '/admin/inventory', d: 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5', permission: 'inventory.view' },

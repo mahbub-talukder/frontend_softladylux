@@ -55,9 +55,14 @@ onBeforeUnmount(() => clearTimeout(timer))
     <div class="flex flex-col gap-1">
       <div class="text-xs uppercase tracking-[0.16em] text-muted">{{ p.subcategory?.name || p.category.name }}</div>
       <NuxtLink :to="`/product/${p.slug}`" class="-my-1.5 block py-3 font-display text-lg font-medium leading-[1.2] transition-colors hover:text-accent md:text-[19px]">{{ p.name }}</NuxtLink>
+      <!-- REV-03 (v1.12): approved-review average and count; always one line tall so cards stay aligned (UI-05) -->
+      <div class="-mt-1 flex h-4 items-center gap-1.5 text-xs text-muted">
+        <StoreStars :value="p.rating ?? 0" :size="12" :label="`${p.name} rating`" />
+        <span class="tabular-nums" :aria-label="`${p.review_count ?? 0} reviews`">({{ p.review_count ?? 0 }})</span>
+      </div>
       <div class="flex items-center justify-between gap-2.5">
         <div class="flex items-baseline gap-2.5 text-[15px]"><span class="font-medium">{{ taka(p.price) }}</span><s v-if="p.discount_pct" class="text-[13.5px] text-muted">{{ taka(p.compare_at_price) }}</s></div>
-        <div v-if="p.colors.length" class="flex gap-1.5" aria-label="Available colours"><span v-for="c in p.colors.slice(0, 4)" :key="c.name" :title="c.name" class="h-3 w-3 rounded-full border border-ink/30" :style="{ backgroundColor: c.hex }" /></div>
+        <div v-if="p.colors.length" class="flex gap-1.5" aria-label="Available colours"><span v-for="c in p.colors.slice(0, 4)" :key="c.name" :title="c.name" class="h-3 w-3 rounded-full border border-ink/30" :style="{ backgroundColor: swatch(c.hex, c.name) }" /></div>
       </div>
     </div>
   </article>

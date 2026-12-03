@@ -6,7 +6,10 @@
 // UI-06: every field says "*" (mandatory) or "(Optional)"; errors are inline and keep the user's input.
 // CAT-03 / ADM-03: the SKU of a new variant is previewed live from product + colour + size (server stays authoritative).
 // WEB-09 / §10: photos are checked in the browser (type, 5 MB, 300 px) and uploaded one by one with per-file results.
-import { COLOUR_PRESETS, DEFAULT_SWATCH, SIZE_PRESETS } from '~/utils/variantPresets'
+// v1.12: CAT-33 colour chips come from the colour library (Admin → Colours); CAT-34 every chip has a visible swatch
+// button that opens the colour picker, custom colours stay listed when deselected, and a named colour can never be
+// saved without a swatch (CAT-28, the "black looks white" bug); CAT-35 size chips are read from the size charts.
+import { COLOUR_PRESETS, NEUTRAL_SWATCH, SIZE_PRESETS } from '~/utils/variantPresets'
 import { checkImageFile, PRODUCT_MIN_SIDE } from '~/utils/imageCheck'
 import { makeSku, SKU_MAX, uniqueSku } from '~/utils/sku'
 import { DEFAULT_WEIGHT_GRAMS, variantWeightPayload, WEIGHT_MAX, WEIGHT_MIN } from '~/utils/weight'
@@ -74,40 +77,86 @@ const fieldIn = (k: string) => { v.onInput(k) }
 function upperPrefix() { form.value.sku_prefix = String(form.value.sku_prefix || '').toUpperCase(); fieldIn('sku_prefix') }
 
 // ---- variants
-// Chips: pick sizes and colours, then "Add rows" creates each missing size x colour row.
+// Chips: pick sizes and colours, then "Add Bulk Rows" creates each missing size x colour row.
+interface Colour { name: string; hex: string }
 const unique = (a: string[]) => [...new Set(a.filter(Boolean))]
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
+
+// CAT-33: colour library (active rows). Falls back to the built-in presets if the library cannot be read.
+const { data: library } = await useAsyncData('admin-colour-library', () => api<(Colour & { is_active: boolean })[]>('/admin/colours/').catch(() => null))
+const libraryColours = computed<Colour[]>(() => (library.value ? library.value.filter((c) => c.is_active).map(({ name, hex }) => ({ name, hex })) : COLOUR_PRESETS))
+// CAT-28: best swatch for a name: what this product already uses, then the library, then well-known names.
+const swatchFor = (name: string): string => pickedColours.value.find((c) => same(c.name, name))?.hex
+  || (library.value ?? []).find((c) => same(c.name, name))?.hex || swatch('', name)
+
+// CAT-35: size chips come from the size charts (bra: band × cup, apparel / panty: chart sizes) plus "Free Size" (v1.12 owner wording).
+const { data: charts } = await useAsyncData('admin-size-charts-form', () => api<Dict[]>('/admin/size-charts/').catch(() => [] as Dict[]))
+const sizeGroups = computed<{ label: string; sizes: string[] }[]>(() => {
+  const out: { label: string; sizes: string[] }[] = []
+  const order = ['bra', 'panty', 'apparel'] // bras first: most products are bras
+  for (const c of [...(charts.value ?? [])].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type))) {
+    const r = c.rows ?? {}
+    const sizes = c.type === 'bra'
+      ? (r.bands ?? []).flatMap((b: Dict) => (r.cups ?? []).map((cup: Dict) => `${b.size}${String(cup.cup).toUpperCase()}`))
+      : (r.rows ?? []).map((x: Dict) => String(x.size).toUpperCase())
+    if (sizes.length) out.push({ label: c.name || c.type, sizes: unique(sizes) })
+  }
+  if (!out.length) return [{ label: 'Sizes', sizes: SIZE_PRESETS }]
+  return [...out, { label: 'Other', sizes: ['Free Size'] }]
+})
+const knownSizes = computed(() => sizeGroups.value.flatMap((g) => g.sizes))
+
 const pickedSizes = ref<string[]>(unique(form.value.variants.map((x: Dict) => x.size_label)))
-const pickedColours = ref<{ name: string; hex: string }[]>(
+const pickedColours = ref<Colour[]>(
   unique(form.value.variants.map((x: Dict) => x.color_name)).map((n) => ({
-    name: n, hex: form.value.variants.find((x: Dict) => x.color_name === n && x.color_hex)?.color_hex || COLOUR_PRESETS.find((p) => p.name === n)?.hex || DEFAULT_SWATCH
+    name: n, hex: form.value.variants.find((x: Dict) => x.color_name === n && x.color_hex)?.color_hex || (library.value ?? []).find((c) => same(c.name, n))?.hex || swatch('', n)
   }))
 )
-const extraSizes = computed(() => pickedSizes.value.filter((z) => !SIZE_PRESETS.includes(z)))
-const extraColours = computed(() => pickedColours.value.filter((c) => !COLOUR_PRESETS.some((p) => p.name === c.name)))
+// Custom (non-library) colours added on this form stay listed after being deselected (CAT-34: they used to vanish
+// on the first click, so a double-click could never open the picker).
+const customs = ref<Colour[]>(pickedColours.value.filter((c) => !libraryColours.value.some((l) => same(l.name, c.name))).map((c) => ({ ...c })))
+const extraSizes = computed(() => pickedSizes.value.filter((z) => !knownSizes.value.includes(z)))
+const colourChips = computed<Colour[]>(() => [...libraryColours.value, ...customs.value.filter((c) => !libraryColours.value.some((l) => same(l.name, c.name)))])
 const customSize = ref('')
 const customColour = ref('')
-const picker = ref<HTMLInputElement | null>(null)
-const pickingName = ref('')
+const customHex = ref(NEUTRAL_SWATCH)
+const saveToLibrary = ref(false)
 const toggleSize = (z: string) => { pickedSizes.value = pickedSizes.value.includes(z) ? pickedSizes.value.filter((x) => x !== z) : [...pickedSizes.value, z] }
-const isColour = (n: string) => pickedColours.value.some((c) => c.name === n)
-function toggleColour(c: { name: string; hex: string }) {
-  pickedColours.value = isColour(c.name) ? pickedColours.value.filter((x) => x.name !== c.name) : [...pickedColours.value, { ...(pickedColours.value.find((x) => x.name === c.name) ?? c) }]
+const isColour = (n: string) => pickedColours.value.some((c) => same(c.name, n))
+function toggleColour(c: Colour) {
+  pickedColours.value = isColour(c.name) ? pickedColours.value.filter((x) => !same(x.name, c.name)) : [...pickedColours.value, { name: c.name, hex: hexOf(c) }]
 }
-const hexOf = (c: { name: string; hex: string }) => pickedColours.value.find((x) => x.name === c.name)?.hex ?? c.hex
+// The chip's swatch: this product's choice if picked, else the last custom value, else the library value.
+const hexOf = (c: Colour) => pickedColours.value.find((x) => same(x.name, c.name))?.hex ?? customs.value.find((x) => same(x.name, c.name))?.hex ?? c.hex
 function addCustomSize() { const s = customSize.value.trim(); if (s && !pickedSizes.value.includes(s)) pickedSizes.value.push(s); customSize.value = '' }
-function addCustomColour() { const s = customColour.value.trim(); if (s && !isColour(s)) pickedColours.value.push({ name: s, hex: DEFAULT_SWATCH }); customColour.value = '' }
-// Double-click a picked colour chip to open the colour picker and change its swatch.
-function editSwatch(c: { name: string; hex: string }) {
-  if (!isColour(c.name)) toggleColour(c)
-  pickingName.value = c.name
-  nextTick(() => { const el = picker.value; if (!el) return; el.value = hexOf(c); try { el.showPicker() } catch { el.click() } })
+async function addCustomColour() {
+  const name = customColour.value.trim()
+  if (!name) return
+  const lib = libraryColours.value.find((l) => same(l.name, name))
+  const c = lib ? { name: lib.name, hex: lib.hex } : { name, hex: customHex.value.toUpperCase() }
+  if (!lib && !customs.value.some((x) => same(x.name, name))) customs.value.push({ ...c })
+  if (!isColour(c.name)) pickedColours.value.push({ ...c })
+  if (saveToLibrary.value && !lib) {
+    try {
+      await api('/admin/colours/', { method: 'POST', body: { name: c.name, hex: c.hex, sort: (library.value?.length ?? 0), is_active: true }, successMessage: `${c.name} saved to the colour library` })
+      library.value = await api('/admin/colours/')
+    } catch { /* toast shown by api() */ }
+  }
+  customColour.value = ''; customHex.value = NEUTRAL_SWATCH; saveToLibrary.value = false
 }
-function onSwatch(e: Event) {
-  const hex = (e.target as HTMLInputElement).value
-  const c = pickedColours.value.find((x) => x.name === pickingName.value)
-  if (c) c.hex = hex
-  for (const r of form.value.variants) if (r.color_name === pickingName.value) r.color_hex = hex
+// CAT-34: the swatch button on each chip opens the native colour picker; picking selects the colour if needed
+// and repaints every row of that colour.
+function setSwatch(c: Colour, hex: string) {
+  hex = hex.toUpperCase()
+  const picked = pickedColours.value.find((x) => same(x.name, c.name))
+  if (picked) picked.hex = hex
+  else pickedColours.value.push({ name: c.name, hex })
+  const cu = customs.value.find((x) => same(x.name, c.name))
+  if (cu) cu.hex = hex
+  for (const r of form.value.variants) if (same(r.color_name || '', c.name)) r.color_hex = hex
 }
+// A row's colour name typed by hand picks up the matching swatch when the row has none yet (CAT-28).
+function onRowColour(r: Dict) { if (r.color_name && !r.color_hex) r.color_hex = swatchFor(r.color_name) }
 const variantTotal = computed(() => Math.max(pickedSizes.value.length, 1) * Math.max(pickedColours.value.length, 1))
 const newRow = (size = '', colour = '', hex = ''): Dict => ({ size_label: size, color_name: colour, color_hex: hex, sku: '', sku_auto: true, price_override: null, on_hand: 0, is_active: true, weight_grams: null })
 const addVariant = () => form.value.variants.push(newRow())
@@ -187,7 +236,8 @@ function payload(publish: boolean) {
     is_offer: f.is_offer, is_bestseller: f.is_bestseller, tags: tags.value.split(',').map((t) => t.trim()).filter(Boolean), seo_title: f.seo_title,
     seo_description: f.seo_description, weight_grams: Number(f.weight_grams), is_active: publish ? true : (isNew.value ? false : f.is_active),
     variants: payloadRows.value.map((r) => ({
-      id: r.id, size_label: r.size_label, color_name: r.color_name, color_hex: r.color_hex || '',
+      // CAT-28: never send a named colour without a swatch (the server fills it too)
+      id: r.id, size_label: r.size_label, color_name: r.color_name, color_hex: r.color_hex || (r.color_name ? swatchFor(r.color_name) : ''),
       // Auto rows send no SKU: the server generates it and de-duplicates across all products.
       sku: r.sku_auto ? '' : (r.sku || ''),
       price_override: r.price_override || null, weight_grams: variantWeightPayload(r.weight_grams), ...(r.id ? {} : { on_hand: Number(r.on_hand) || 0 })
@@ -401,26 +451,59 @@ const serverErr = (k: string) => v.server[k]?.join(' ') ?? ''
 
       <fieldset class="card" :disabled="!canEdit">
         <h2 class="text-2xl">Variants</h2>
-        <p class="hint">Sizes × colours. Each row has its own SKU and stock. Size, colour, SKU, price override and stock are all optional; at least one active variant is needed to publish. Opening stock is logged as a stock movement; later changes go through Inventory.</p>
-        <div class="fld"><label>Sizes <span class="ml-1 text-[11.5px] font-normal normal-case tracking-normal text-muted">(Optional)</span></label>
-          <div class="flex flex-wrap gap-2" role="group" aria-label="Sizes">
-            <button v-for="z in [...SIZE_PRESETS, ...extraSizes]" :key="z" type="button" class="chip-size !h-11" :aria-pressed="pickedSizes.includes(z)" @click="toggleSize(z)">{{ z }}</button>
-            <span class="flex"><input v-model="customSize" class="inp !h-11 !w-28" placeholder="Custom size" aria-label="Custom size" @keydown.enter.prevent="addCustomSize"><button type="button" class="btn-secondary !h-11 !px-3" aria-label="Add custom size" @click="addCustomSize">+</button></span>
+        <p class="hint -mt-1">Sizes × colours. Each row has its own SKU and stock. Size, colour, SKU, price override and stock are all optional; at least one active variant is needed to publish. Opening stock is logged as a stock movement; later changes go through Inventory.</p>
+        <!-- v1.12: one framed picker: sizes, colours and the bulk-add action -->
+        <div class="vpick">
+          <section class="vpick-sec" aria-labelledby="vp-sizes">
+            <header class="vpick-head"><span class="vpick-step">1</span><h3 id="vp-sizes">Sizes</h3><span class="text-[11.5px] text-muted">(Optional)</span><span v-if="pickedSizes.length" class="vpick-count">{{ pickedSizes.length }} selected</span></header>
+          <!-- CAT-35: from Admin → Size charts -->
+          <div class="flex flex-col gap-3">
+            <div v-for="g in sizeGroups" :key="g.label" class="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-3">
+              <span class="cap w-28 flex-none pt-3.5 leading-snug">{{ g.label }}</span>
+              <div class="flex flex-wrap gap-2" role="group" :aria-label="`${g.label} sizes`">
+                <button v-for="z in g.sizes" :key="z" type="button" class="chip-size !h-11" :aria-pressed="pickedSizes.includes(z)" @click="toggleSize(z)">{{ z }}</button>
+              </div>
+            </div>
+            <div class="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-3">
+              <span class="cap w-28 flex-none pt-3.5">Custom</span>
+              <div class="flex flex-wrap gap-2" role="group" aria-label="Custom sizes">
+                <button v-for="z in extraSizes" :key="z" type="button" class="chip-size !h-11" :aria-pressed="pickedSizes.includes(z)" @click="toggleSize(z)">{{ z }}</button>
+                <span class="flex"><input v-model="customSize" class="inp !h-11 !w-28" placeholder="Custom size" aria-label="Custom size" @keydown.enter.prevent="addCustomSize"><button type="button" class="btn-secondary !h-11 !px-3" aria-label="Add custom size" @click="addCustomSize">+</button></span>
+              </div>
+            </div>
           </div>
-        </div>
-        <div class="fld"><label>Colours <span class="ml-1 text-[11.5px] font-normal normal-case tracking-normal text-muted">(Optional)</span></label>
+          <p class="hint">Sizes come from <NuxtLink to="/admin/size-charts" class="underline">Size charts</NuxtLink>. Add a custom size for anything else.</p>
+          </section>
+          <section class="vpick-sec" aria-labelledby="vp-colours">
+            <header class="vpick-head"><span class="vpick-step">2</span><h3 id="vp-colours">Colours</h3><span class="text-[11.5px] text-muted">(Optional)</span><span v-if="pickedColours.length" class="vpick-count">{{ pickedColours.length }} selected</span></header>
           <div class="flex flex-wrap gap-2" role="group" aria-label="Colours">
-            <button v-for="c in [...COLOUR_PRESETS, ...extraColours]" :key="c.name" type="button" class="chip-size !h-11 gap-2" :aria-pressed="isColour(c.name)" :title="isColour(c.name) ? 'Double-click to change the swatch colour' : 'Click to select'" @click="toggleColour(c)" @dblclick.prevent="editSwatch(c)">
-              <span class="h-3.5 w-3.5 rounded-full ring-1 ring-ink/30" :style="{ backgroundColor: hexOf(c) }" />{{ c.name }}
-            </button>
-            <span class="flex"><input v-model="customColour" class="inp !h-11 !w-32" placeholder="Custom colour" aria-label="Custom colour" @keydown.enter.prevent="addCustomColour"><button type="button" class="btn-secondary !h-11 !px-3" aria-label="Add custom colour" @click="addCustomColour">+</button></span>
+            <!-- CAT-34: the chip toggles the colour; the round swatch inside it opens the colour picker -->
+            <span v-for="c in colourChips" :key="c.name" class="colour-chip" :aria-pressed="isColour(c.name)">
+              <label class="relative h-6 w-6 flex-none cursor-pointer overflow-hidden rounded-full ring-1 ring-ink/30 transition-transform hover:scale-110" :style="{ backgroundColor: hexOf(c) }" :title="`Change the ${c.name} swatch`">
+                <input type="color" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" :value="hexOf(c).toLowerCase()" :aria-label="`${c.name} swatch`" @input="setSwatch(c, ($event.target as HTMLInputElement).value)">
+              </label>
+              <button type="button" class="flex h-full items-center pr-3 text-sm" :aria-pressed="isColour(c.name)" @click="toggleColour(c)">{{ c.name }}</button>
+            </span>
           </div>
-          <input ref="picker" type="color" class="sr-only" tabindex="-1" aria-label="Swatch colour" @input="onSwatch">
-          <p class="hint">Double-click a colour chip to change its swatch.</p>
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <p class="text-[13.5px] text-body">{{ variantTotal }} variant{{ variantTotal === 1 ? '' : 's' }} from this selection, each with its own SKU and stock level.</p>
-          <button type="button" class="btn-secondary" @click="generate">Add rows</button>
+          <div class="mt-1 flex flex-wrap items-center gap-2">
+            <span class="flex items-center">
+              <label class="relative flex h-11 w-11 flex-none cursor-pointer items-center justify-center border border-r-0 border-field" title="Pick the custom colour's swatch">
+                <span class="h-6 w-6 rounded-full ring-1 ring-ink/30" :style="{ backgroundColor: customHex }" />
+                <input v-model="customHex" type="color" class="absolute inset-0 h-full w-full cursor-pointer opacity-0" aria-label="Custom colour swatch">
+              </label>
+              <input v-model="customColour" class="inp !h-11 !w-40" placeholder="Custom colour" aria-label="Custom colour name" maxlength="40" @keydown.enter.prevent="addCustomColour">
+              <button type="button" class="btn-secondary !h-11 !px-3" aria-label="Add custom colour" @click="addCustomColour">+</button>
+            </span>
+            <label v-if="customColour.trim()" class="flex min-h-11 items-center gap-2 text-[13px]"><input v-model="saveToLibrary" type="checkbox"> Also save to colour library</label>
+          </div>
+          <p class="hint">Click a colour's name to select it; click its circle to change the swatch. Frequent colours live in the <NuxtLink to="/admin/colours" class="underline">Colour library</NuxtLink>.</p>
+          </section>
+          <footer class="vpick-foot">
+            <p class="text-[13.5px] text-body"><b class="font-semibold text-ink">{{ variantTotal }}</b> variant{{ variantTotal === 1 ? '' : 's' }} from this selection, each with its own SKU and stock level.</p>
+            <button type="button" class="btn !h-11 gap-2" @click="generate">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M4 12h10M4 18h7M18 14v8M14 18h8" /></svg>Add Bulk Rows
+            </button>
+          </footer>
         </div>
         <div class="overflow-x-auto"><table class="w-full text-left text-sm">
           <thead><tr class="cap"><th class="p-2">Size</th><th class="p-2">Colour</th><th class="p-2">Swatch</th><th class="p-2">SKU</th><th class="p-2">Price override</th><th class="p-2">Weight (g)</th><th class="p-2">Stock</th><th /></tr></thead>
@@ -428,8 +511,9 @@ const serverErr = (k: string) => v.server[k]?.join(' ') ?? ''
             <template v-for="(r, i) in form.variants" :key="r.id ?? `n${i}`">
               <tr v-show="r.is_active !== false" class="border-t border-border">
                 <td class="p-2"><input v-model="r.size_label" class="inp !w-20" maxlength="20" :aria-label="`Row ${i + 1} size`"></td>
-                <td class="p-2"><input v-model="r.color_name" class="inp !w-28" maxlength="40" :aria-label="`Row ${i + 1} colour`"></td>
-                <td class="p-2"><input v-model="r.color_hex" type="color" class="h-[46px] w-12 border border-border" :aria-label="`Row ${i + 1} swatch`"></td>
+                <td class="p-2"><input v-model="r.color_name" class="inp !w-28" maxlength="40" :aria-label="`Row ${i + 1} colour`" @change="onRowColour(r)"></td>
+                <!-- CAT-28: an empty value used to *look* black but save blank; show (and save) the real swatch -->
+                <td class="p-2"><input type="color" class="h-[46px] w-12 border border-border" :value="(r.color_hex || (r.color_name ? swatchFor(r.color_name) : NEUTRAL_SWATCH)).toLowerCase()" :disabled="!r.color_name" :title="r.color_name ? '' : 'Enter a colour name first'" :aria-label="`Row ${i + 1} swatch`" @input="r.color_hex = ($event.target as HTMLInputElement).value.toUpperCase()"></td>
                 <td class="p-2">
                   <input v-model="r.sku" class="inp !w-44" :placeholder="r.sku_auto ? 'auto' : ''" maxlength="40" :aria-label="`Row ${i + 1} SKU`" @input="onSkuInput(r)">
                   <div class="mt-1 flex flex-wrap items-center gap-x-2 text-[11.5px] text-muted">
@@ -540,3 +624,20 @@ const serverErr = (k: string) => v.server[k]?.join(' ') ?? ''
     </form>
   </section>
 </template>
+
+<style scoped>
+/* v1.12: framed variant picker (thin border, numbered sections, action footer) */
+.vpick { border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-bg); overflow: hidden; }
+.vpick-sec { display: flex; flex-direction: column; gap: 0.9rem; padding: 1.1rem 1.25rem 1.25rem; }
+.vpick-sec + .vpick-sec { border-top: 1px solid var(--color-border); }
+.vpick-head { display: flex; align-items: center; gap: 0.6rem; }
+.vpick-head h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.14em; color: var(--color-ink); }
+.vpick-step { display: inline-flex; height: 1.5rem; width: 1.5rem; align-items: center; justify-content: center; border-radius: 9999px; border: 1px solid var(--color-ink); font-size: 11px; font-weight: 600; }
+.vpick-count { margin-left: auto; border-radius: 9999px; background: var(--color-cream); padding: 0.15rem 0.6rem; font-size: 11.5px; color: var(--color-ink); }
+.vpick-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; border-top: 1px solid var(--color-border); background: var(--color-surface); padding: 0.9rem 1.25rem; }
+/* CAT-34 (v1.12): colour chip = swatch (opens the picker) + name (toggles the colour) */
+.colour-chip { display: inline-flex; height: 2.75rem; align-items: center; gap: 0.5rem; border: 1px solid var(--color-field); background: var(--color-surface); padding-left: 0.6rem; transition: border-color 0.2s, background-color 0.2s, color 0.2s; }
+.colour-chip:hover { border-color: var(--color-primary); }
+.colour-chip[aria-pressed='true'] { border-color: var(--color-primary); background: var(--color-primary); color: var(--color-primary-contrast); }
+.colour-chip[aria-pressed='true'] label { box-shadow: 0 0 0 2px var(--color-primary-contrast); }
+</style>

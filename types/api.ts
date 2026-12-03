@@ -79,6 +79,12 @@ export interface CardProduct {
   category: { name: string; slug: string }; subcategory: { name: string; slug: string } | null
   colors: { name: string; hex: string }[]; sizes: string[]
   variants: { id: number; sku?: string; size_label: string; color_name: string; price?: string; in_stock: boolean }[]
+  rating?: number; review_count?: number // REV-03 (v1.12): approved reviews only
+}
+/** REV-01/REV-02 (v1.12): public product reviews. */
+export interface ProductReview { id: number; name: string; rating: number; comment: string; created_at: string }
+export interface ReviewPage {
+  rating: number; count: number; breakdown: Record<string, number>; results: ProductReview[]
 }
 export interface ProductVariant {
   id: number; sku: string; size_label: string; color_name: string; color_hex: string
