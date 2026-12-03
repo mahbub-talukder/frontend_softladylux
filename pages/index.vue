@@ -4,7 +4,7 @@ import { ldScript, organizationJsonLd, siteOrigin, websiteJsonLd } from '~/utils
 // Design: Main + MobileHome boards. Fixed layout (SRS WEB-06): hero, trust strip, category carousel,
 // New arrivals, Signature collection, Offers tabs, Video gallery, Size-finder band. Each block shows
 // only when it has content; New / Signature / Offers fill from product flags (CAT-07).
-definePageMeta({ layout: 'bleed' })
+definePageMeta({ bleed: true }) // edge-to-edge in the shared storefront layout (v1.12: no layout switch, header stays mounted)
 const { data: home } = await useHome()
 const { data: s } = await useSiteSettings()
 useSeoMeta({

@@ -6,7 +6,7 @@ import type { Address, CardProduct, CustomerOrder, Paged } from '~/types/api'
 import type { CartLine } from '~/utils/cart'
 
 useSeoMeta({ title: 'My account', robots: 'noindex' })
-definePageMeta({ layout: 'bleed' })
+definePageMeta({ bleed: true }) // edge-to-edge in the shared storefront layout (v1.12: no layout switch, header stays mounted)
 const route = useRoute()
 const router = useRouter()
 const customer = useCustomerStore()

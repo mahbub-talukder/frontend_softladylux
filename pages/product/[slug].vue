@@ -23,6 +23,7 @@ const { data: full, error } = product
 if (import.meta.server && (error.value || !full.value)) throw createError({ statusCode: 404, statusMessage: 'Product not found' })
 watch(error, (e) => { if (e) showError({ statusCode: 404, statusMessage: 'Product not found' }) })
 const fromCard = previews.preview(slug)
+const cardPhoto = previews.cardPhoto(slug) // v1.12: the card's photo file, shown while the sharp one loads
 const p = computed<ProductDetail | null>(() => full.value ?? fromCard)
 const loadingFull = computed(() => !full.value)
 const { data: s } = await useSiteSettings()
@@ -174,7 +175,7 @@ function tabKey(e: KeyboardEvent) {
           <button v-if="!gallery.length" type="button" class="w-16 flex-none border border-ink md:w-[84px]" aria-label="Photo 1"><StoreTile :tile-key="p.id" :category="p.category.name" ratio="84/104" art-width="60%" /></button>
         </div>
         <!-- CAT-27 (v1.11): zoom buttons, pinch, Ctrl/⌘ + wheel, double-tap. CAT-31 (v1.12): swipe both ways at 1×. -->
-        <StoreProductZoom v-if="gallery[active]" :src="gallery[active]?.url" :alt="gallery[active]?.alt_text || p.name" :tile-key="p.id + active" :category="p.category.name" :swipe="gallery.length > 1" class="min-w-0 flex-1 overflow-hidden rounded-[10px] md:rounded-[12px]" @swipe="step">
+        <StoreProductZoom v-if="gallery[active]" :src="gallery[active]?.url" :alt="gallery[active]?.alt_text || p.name" :tile-key="p.id + active" :category="p.category.name" :swipe="gallery.length > 1" :placeholder="cardPhoto && gallery[active]?.url === cardPhoto.url ? cardPhoto.src : undefined" class="min-w-0 flex-1 overflow-hidden rounded-[10px] md:rounded-[12px]" @swipe="step">
           <span v-if="p.tag" class="pointer-events-none absolute right-4 top-4 bg-bg px-2.5 py-1.5 text-xs font-medium uppercase tracking-[0.16em] md:right-7 md:top-7">{{ p.tag }}</span>
           <template v-if="gallery.length > 1">
             <button data-zoom-ui type="button" class="gal-arrow left-3 md:left-4" aria-label="Previous photo" @click="step(-1)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
@@ -292,7 +293,14 @@ function tabKey(e: KeyboardEvent) {
         </div>
 
         <!-- CAT-30: sections stay open until their own header is clicked -->
-        <div v-if="loadingFull" class="flex flex-col gap-3 border-t border-border pt-5" aria-hidden="true"><span class="sk h-4 w-24" /><span class="sk h-3.5 w-full" /><span class="sk h-3.5 w-11/12" /><span class="sk h-3.5 w-3/5" /></div>
+        <!-- Same headers and heights as the real sections below, so nothing moves when the details arrive (v1.12 CLS) -->
+        <div v-if="loadingFull" class="flex flex-col border-t border-border" aria-hidden="true">
+          <div class="border-b border-border">
+            <div class="flex min-h-14 items-center justify-between text-[12.5px] font-semibold uppercase tracking-[0.16em] text-muted">Details<span class="h-px w-3.5 bg-current" /></div>
+            <div class="flex flex-col gap-[11px] pb-[22px] pt-1"><span class="sk h-3.5 w-full" /><span class="sk h-3.5 w-11/12" /><span class="sk h-3.5 w-4/5" /></div>
+          </div>
+          <div v-for="l in ['Fabric & care', 'Delivery & payment']" :key="l" class="flex min-h-14 items-center justify-between border-b border-border text-[12.5px] font-semibold uppercase tracking-[0.16em] text-muted">{{ l }}<span class="text-xl font-light">+</span></div>
+        </div>
         <div v-else class="flex flex-col border-t border-border">
           <div v-for="t in sections" :key="t.id" class="border-b border-border">
             <button :id="`sec-h-${t.id}`" type="button" class="flex min-h-14 w-full items-center justify-between text-left text-[12.5px] font-semibold uppercase tracking-[0.16em]" :aria-expanded="openSecs.has(t.id)" :aria-controls="`sec-${t.id}`" @click="toggleSec(t.id)">

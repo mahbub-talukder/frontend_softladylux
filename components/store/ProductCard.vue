@@ -27,7 +27,7 @@ const label = computed(() => (added.value ? 'Added to bag ✓' : 'Buy'))
 function openBuy() { if (canBuy.value) buy.open(p.value) }
 // v1.12 instant open: the product page paints from this card's data while the full product loads.
 const preview = useProductPreview()
-const remember = () => preview.remember(p.value)
+const remember = () => preview.remember(p.value, root.value?.querySelector('img')?.currentSrc)
 // Prefetch the full product when the pointer rests on the card (~120 ms, so fast scrolling past fetches nothing)
 // or on the first touch on phones.
 let hoverTimer: ReturnType<typeof setTimeout> | undefined

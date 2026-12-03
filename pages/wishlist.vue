@@ -4,7 +4,7 @@
 import type { CardProduct, Paged } from '~/types/api'
 
 useSeoMeta({ title: 'Wishlist', robots: 'noindex' })
-definePageMeta({ layout: 'bleed' })
+definePageMeta({ bleed: true }) // edge-to-edge in the shared storefront layout (v1.12: no layout switch, header stays mounted)
 const customer = useCustomerStore()
 const { api } = useApi()
 const items = ref<CardProduct[]>([])

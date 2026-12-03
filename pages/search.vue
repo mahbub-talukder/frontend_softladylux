@@ -3,7 +3,7 @@
 const route = useRoute()
 const q = computed(() => String(route.query.q ?? ''))
 useSeoMeta({ title: () => (q.value ? `Search: ${q.value}` : 'Search'), robots: 'noindex' })
-definePageMeta({ layout: 'bleed' })
+definePageMeta({ bleed: true }) // edge-to-edge in the shared storefront layout (v1.12: no layout switch, header stays mounted)
 </script>
 
 <template>

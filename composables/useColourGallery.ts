@@ -32,8 +32,19 @@ export function useColourGallery(photos: Ref<Photo[]>, colour: Ref<string>, colo
     const name = colourNames.value.find((n) => same(n, tag))
     if (name) setColour(name)
   })
-  // Photos arrive later (Buy dialog loads the full product): open on the chosen colour's photo.
-  watch(() => photos.value.length, () => {
+  // Photos arrive later (the full product after the card's single photo): stay on the photo already on screen when it
+  // is in the new list (no blink to another, not-yet-loaded photo; its colour tag then selects the colour), otherwise
+  // open on the chosen colour's photo.
+  watch(photos, (now, before) => {
+    const shownUrl = before?.[active.value]?.url
+    const keep = shownUrl ? now.findIndex((p) => p.url === shownUrl) : -1
+    if (keep >= 0) {
+      active.value = keep
+      const tag = now[keep]?.color // same index → the active watcher won't fire, so sync the colour here
+      const name = tag && !same(tag, colour.value) ? colourNames.value.find((n) => same(n, tag)) : undefined
+      if (name) setColour(name)
+      return
+    }
     if (active.value >= photos.value.length) active.value = 0
     const cur = photos.value[active.value]
     if (colour.value && !(cur?.color && same(cur.color, colour.value))) { const i = firstOf(colour.value); if (i >= 0) active.value = i }

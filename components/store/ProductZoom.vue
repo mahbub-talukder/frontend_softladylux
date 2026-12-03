@@ -10,7 +10,7 @@
 // `swipe` (v1.12 CAT-31, product page): at 1× a horizontal drag (finger, mouse or pen) or ←/→ moves to the next or
 // previous photo, in both directions; the photo follows the finger and the next one slides in from that side. While
 // zoomed, a drag still pans (CAT-27 unchanged) and vertical drags keep scrolling the page.
-const props = withDefaults(defineProps<{ src?: string | null; alt: string; tileKey: number | string; category?: string; ratio?: string; fit?: 'cover' | 'contain'; compact?: boolean; swipe?: boolean }>(), { src: null, category: undefined, ratio: '4/5', fit: 'cover', compact: false, swipe: false })
+const props = withDefaults(defineProps<{ src?: string | null; alt: string; tileKey: number | string; category?: string; ratio?: string; fit?: 'cover' | 'contain'; compact?: boolean; swipe?: boolean; placeholder?: string }>(), { src: null, category: undefined, ratio: '4/5', fit: 'cover', compact: false, swipe: false, placeholder: undefined })
 const emit = defineEmits<{ swipe: [dir: 1 | -1] }>()
 
 // v1.12 CAT-31: loader for heavy photos. Shown only if the picture takes longer than a moment (no flash on fast or
@@ -23,7 +23,8 @@ function loadStart() {
   if (!props.src) { loadDone(); return }
   loading.value = true
   clearTimeout(loaderTimer)
-  loaderTimer = setTimeout(() => { if (loading.value) showLoader.value = true }, 160)
+  // A placeholder photo (the card's file) is already showing: no loader needed over it
+  loaderTimer = setTimeout(() => { if (loading.value && !props.placeholder) showLoader.value = true }, 160)
   // The picture may already be there (cache, or loaded before hydration attached @load)
   nextTick(() => { const im = box.value?.querySelector<HTMLImageElement>('img:not([aria-hidden])'); if (im?.complete && im.naturalWidth) loadDone() })
 }
@@ -202,7 +203,7 @@ const hiSrc = computed(() => (props.src ? img(mediaSrc(props.src), { width: 1440
     @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="up" @dblclick="dbl" @keydown="key" @dragstart.prevent
   >
     <div class="origin-center will-change-transform" :class="[animate ? 'transition-transform duration-300 ease-out' : '', slide ? 'swipe-glide' : '']" :style="{ transform: `translate3d(${tx + dragX}px, ${ty}px, 0) scale(${scale})`, opacity: fade }">
-      <StoreTile :src="src" :alt="alt" :tile-key="tileKey" :category="category" :ratio="ratio" :width="720" :height="900" sizes="xs:100vw lg:50vw" eager art-width="52%" @load="loadDone" @error="loadDone">
+      <StoreTile :src="src" :alt="alt" :tile-key="tileKey" :category="category" :ratio="ratio" :width="720" :height="900" sizes="xs:100vw lg:50vw" eager art-width="52%" :placeholder="placeholder" @load="loadDone" @error="loadDone">
         <img v-if="src && hiRes" :src="hiSrc" alt="" aria-hidden="true" class="media-cover pointer-events-none absolute inset-0 h-full w-full opacity-0 transition-opacity duration-300" decoding="async" @load="($event.target as HTMLImageElement).classList.remove('opacity-0')">
       </StoreTile>
     </div>

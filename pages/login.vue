@@ -7,7 +7,7 @@ import type { CustomerMe, Banner } from '~/types/api'
 import { cleanCode, isCode, normalizePhone, passwordProblem, RESEND_SECONDS, secondsLeft } from '~/utils/otp'
 
 useSeoMeta({ title: 'Log in', robots: 'noindex' })
-definePageMeta({ layout: 'bleed' })
+definePageMeta({ bleed: true }) // edge-to-edge in the shared storefront layout (v1.12: no layout switch, header stays mounted)
 const route = useRoute()
 const customer = useCustomerStore()
 const { api, errorOf } = useApi()

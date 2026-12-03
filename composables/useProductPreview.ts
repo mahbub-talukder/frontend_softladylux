@@ -10,8 +10,15 @@ const inflight = new Map<string, { p: Promise<ProductDetail>; t: number }>()
 export function useProductPreview() {
   const { api } = useApi()
   const store = useState<Record<string, CardProduct>>('product-preview', () => ({}))
-  /** Remember a card's data just before navigating to its product page. */
-  function remember(p: CardProduct) { store.value = { ...store.value, [p.slug]: p } }
+  // v1.12: the exact photo file the card displayed (already in the browser cache), shown at once on the product page
+  const shown = useState<Record<string, { url: string; src: string }>>('product-preview-photo', () => ({}))
+  /** Remember a card's data (and the photo file it displayed) just before navigating to its product page. */
+  function remember(p: CardProduct, displayedSrc?: string) {
+    store.value = { ...store.value, [p.slug]: p }
+    if (displayedSrc && p.image) shown.value = { ...shown.value, [p.slug]: { url: p.image.url, src: displayedSrc } }
+  }
+  /** The card's already-downloaded photo for this product: `url` is the original (to match the gallery), `src` the file. */
+  const cardPhoto = (slug: string) => shown.value[slug] ?? null
   /** A ProductDetail-shaped stand-in built from the card (no description, one photo, no related yet). */
   function preview(slug: string): ProductDetail | null {
     const c = store.value[slug]
@@ -39,5 +46,5 @@ export function useProductPreview() {
     inflight.delete(slug)
     return e && Date.now() - e.t < TTL ? e.p : null
   }
-  return { remember, preview, prefetch, take }
+  return { remember, preview, prefetch, take, cardPhoto }
 }

@@ -2,7 +2,7 @@
 import { SOCIAL_ICON_PATHS } from '~/utils/socialIcons'
 // Design: Contact board. SRS NTF-01 (stored, emailed to support, honeypot + rate limit), NTF-05
 // (WhatsApp/Messenger in the footer), SET-08 (address, phone, email from Settings).
-definePageMeta({ layout: 'bleed' })
+definePageMeta({ bleed: true }) // edge-to-edge in the shared storefront layout (v1.12: no layout switch, header stays mounted)
 const { api, errorOf } = useApi()
 const { data: s } = await useSiteSettings()
 // SEO copy v1 (docs/seo-copy.md): phone, email and area come from Settings.
