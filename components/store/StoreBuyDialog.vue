@@ -95,7 +95,8 @@ watch(sizeFinder.open, (o) => { if (!o) document.documentElement.style.overflow 
           <template v-if="photos.length > 1">
             <button data-zoom-ui type="button" class="buy-arrow left-2" aria-label="Previous photo" @click="gallery.step(-1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
             <button data-zoom-ui type="button" class="buy-arrow right-2" aria-label="Next photo" @click="gallery.step(1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
-            <div class="pointer-events-none absolute bottom-3 left-3 flex gap-1" aria-hidden="true"><span v-for="(im, i) in photos" :key="im.url" class="h-1.5 rounded-full bg-ink/70 transition-all duration-300" :class="i === gallery.active.value ? 'w-4' : 'w-1.5 opacity-40'" /></div>
+            <span v-if="photos.length > 6" class="pointer-events-none absolute bottom-3 left-3 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-ink shadow-pop" aria-hidden="true">{{ gallery.active.value + 1 }} / {{ photos.length }}</span>
+            <div v-else class="pointer-events-none absolute bottom-3.5 left-3 flex gap-1" aria-hidden="true"><span v-for="(im, i) in photos" :key="im.url" class="h-1.5 rounded-full bg-ink/70 transition-all duration-300" :class="i === gallery.active.value ? 'w-4' : 'w-1.5 opacity-40'" /></div>
           </template>
         </StoreProductZoom>
       </div>
@@ -113,7 +114,8 @@ watch(sizeFinder.open, (o) => { if (!o) document.documentElement.style.overflow 
           <template v-if="photos.length > 1">
             <button data-zoom-ui type="button" class="buy-arrow left-2" aria-label="Previous photo" @click="gallery.step(-1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
             <button data-zoom-ui type="button" class="buy-arrow right-2" aria-label="Next photo" @click="gallery.step(1)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
-            <div class="pointer-events-none absolute bottom-3 left-1/2 flex -translate-x-1/2 gap-1" aria-hidden="true"><span v-for="(im, i) in photos" :key="im.url" class="h-1.5 rounded-full bg-ink/70 transition-all duration-300" :class="i === gallery.active.value ? 'w-4' : 'w-1.5 opacity-40'" /></div>
+            <span v-if="photos.length > 6" class="pointer-events-none absolute bottom-3 left-3 rounded-full bg-bg/85 px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-ink shadow-pop" aria-hidden="true">{{ gallery.active.value + 1 }} / {{ photos.length }}</span>
+            <div v-else class="pointer-events-none absolute bottom-3.5 left-3 flex gap-1" aria-hidden="true"><span v-for="(im, i) in photos" :key="im.url" class="h-1.5 rounded-full bg-ink/70 transition-all duration-300" :class="i === gallery.active.value ? 'w-4' : 'w-1.5 opacity-40'" /></div>
             <span class="sr-only" aria-live="polite">Photo {{ gallery.active.value + 1 }} of {{ photos.length }}</span>
           </template>
         </StoreProductZoom>
@@ -161,7 +163,7 @@ watch(sizeFinder.open, (o) => { if (!o) document.documentElement.style.overflow 
             </div>
           </div>
         </div>
-        <NuxtLink :to="`/product/${p.slug}`" class="lnk self-start text-sm" @click="emit('close')">View full details</NuxtLink>
+        <NuxtLink :to="`/product/${p.slug}`" class="lnk self-start text-sm" @click="useProductPreview().remember(p); emit('close')">View full details</NuxtLink>
       </div>
     </div>
 

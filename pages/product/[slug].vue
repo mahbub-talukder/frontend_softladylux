@@ -5,52 +5,64 @@
 // v1.12: CAT-28 (swatches never blank), CAT-29 (Add to Bag + Checkout Now with icons, then delivery charges and
 // WhatsApp / Call right below), CAT-30 (detail sections open independently), CAT-31 (swipe gallery, zoom kept),
 // CAT-32 + REV-01..03 (Reviews / Order policy tabs, stars under the title).
+// Instant open (v1.12): client navigation never waits for the API. The page paints at once from the clicked card
+// (useProductPreview) or as a skeleton, and fills in when the full product arrives. The server still renders the
+// complete page (SEO).
 import type { ProductDetail, ProductVariant, StaticPage } from '~/types/api'
 import { breadcrumbJsonLd, ldScript, productDescription, productJsonLd, productTitle, RETURN_DAYS, siteOrigin } from '~/utils/seo'
 
 const route = useRoute()
 const { api } = useApi()
-const { data: p, error } = await useAsyncData(`product-${route.params.slug}`, () => api<ProductDetail>(`/products/${route.params.slug}/`))
-if (error.value || !p.value) throw createError({ statusCode: 404, statusMessage: 'Product not found' })
+const slug = String(route.params.slug)
+const product = useLazyAsyncData(`product-${slug}`, () => api<ProductDetail>(`/products/${slug}/`))
+// Server: wait, so the HTML is complete (SEO) and a missing product is a real 404. Client: don't wait (instant open).
+if (import.meta.server) await product
+const { data: full, error } = product
+if (import.meta.server && (error.value || !full.value)) throw createError({ statusCode: 404, statusMessage: 'Product not found' })
+watch(error, (e) => { if (e) showError({ statusCode: 404, statusMessage: 'Product not found' }) })
+const fromCard = useProductPreview().preview(slug)
+const p = computed<ProductDetail | null>(() => full.value ?? fromCard)
+const loadingFull = computed(() => !full.value)
 const { data: s } = await useSiteSettings()
 
 const reqUrl = useRequestURL()
 const origin = siteOrigin(useRuntimeConfig().public.siteUrl as string, reqUrl.host, reqUrl.protocol.replace(':', ''))
 // SEO copy v1 (docs/seo-copy.md): "Jelly Bra Price in Bangladesh | SoftLadyLux"; the admin SEO fields win.
 useSeoMeta({
-  title: () => productTitle(p.value!), description: () => productDescription(p.value!),
-  ogTitle: () => productTitle(p.value!), ogDescription: () => productDescription(p.value!),
+  title: () => (p.value ? productTitle(p.value) : undefined), description: () => (p.value ? productDescription(p.value) : undefined),
+  ogTitle: () => (p.value ? productTitle(p.value) : undefined), ogDescription: () => (p.value ? productDescription(p.value) : undefined),
   ogImage: () => (p.value?.image ? origin + p.value.image.url : undefined), ogImageAlt: () => p.value?.image?.alt_text || p.value?.name,
   ogType: 'website'
 })
 // §9 SEO: Product (brand, all images, price range, delivery fees, return window) and BreadcrumbList structured data,
 // plus product price meta for link previews.
 useHead({
-  meta: [
-    { property: 'product:price:amount', content: Number(p.value!.price).toFixed(2) },
+  meta: computed(() => (full.value ? [
+    { property: 'product:price:amount', content: Number(full.value.price).toFixed(2) },
     { property: 'product:price:currency', content: 'BDT' },
-    { property: 'product:availability', content: p.value!.sold_out ? 'out of stock' : 'in stock' }
-  ],
-  script: [
-    { type: 'application/ld+json', innerHTML: ldScript(productJsonLd(origin, p.value!, origin, {
+    { property: 'product:availability', content: full.value.sold_out ? 'out of stock' : 'in stock' }
+  ] : [])),
+  script: computed(() => (full.value ? [
+    { type: 'application/ld+json', innerHTML: ldScript(productJsonLd(origin, full.value, origin, {
       brand: s.value?.company_name, feeInsideDhaka: s.value?.delivery_fee_inside_dhaka, feeOutsideDhaka: s.value?.delivery_fee_outside_dhaka, returnDays: RETURN_DAYS
     })) },
-    { type: 'application/ld+json', innerHTML: ldScript(breadcrumbJsonLd(origin, p.value!)) }
-  ]
+    { type: 'application/ld+json', innerHTML: ldScript(breadcrumbJsonLd(origin, full.value)) }
+  ] : []))
 })
 
 const colours = computed(() => {
   // CAT-28: prefer a variant that has a hex, and never hand an empty value to the swatch
   const seen = new Map<string, string>()
-  for (const v of p.value!.variants) if (v.color_name && (!seen.get(v.color_name) || v.color_hex)) seen.set(v.color_name, v.color_hex)
+  for (const v of p.value?.variants ?? []) if (v.color_name && (!seen.get(v.color_name) || v.color_hex)) seen.set(v.color_name, v.color_hex)
   return [...seen].map(([name, hex]) => ({ name, hex: swatch(hex, name) }))
 })
 const colour = ref(colours.value[0]?.name ?? '')
+watch(colours, (c) => { if (!colour.value && c[0]) colour.value = c[0].name }) // skeleton → data
 const size = ref('')
-const sizes = computed(() => p.value!.variants.filter((v) => !colour.value || v.color_name === colour.value))
+const sizes = computed(() => (p.value?.variants ?? []).filter((v) => !colour.value || v.color_name === colour.value))
 const chosen = computed<ProductVariant | undefined>(() =>
   sizes.value.find((v) => v.size_label === size.value) ?? (sizes.value.length === 1 && !sizes.value[0].size_label ? sizes.value[0] : undefined))
-const price = computed(() => chosen.value?.price ?? p.value!.price)
+const price = computed(() => chosen.value?.price ?? p.value?.price ?? '0')
 // Keep the chosen size when the new colour has it in stock (colour can now change while swiping photos).
 watch(colour, () => { if (!sizes.value.some((v) => v.size_label === size.value && v.in_stock)) size.value = '' })
 
@@ -63,7 +75,7 @@ const availability = computed(() => {
 })
 // Gallery in the owner's order. CAT-31 (v1.12): photo and colour stay in step (useColourGallery): picking a colour
 // shows its photo; swiping / arrows / keys (both directions, wrapping) onto another colour's photo select that colour.
-const gallery = computed(() => p.value!.images)
+const gallery = computed(() => p.value?.images ?? [])
 const { active, pickColour, step } = useColourGallery(gallery, colour, computed(() => colours.value.map((c) => c.name)), (c) => { colour.value = c })
 // Keep the active thumbnail in view on the phone thumb strip.
 const thumbs = ref<HTMLElement | null>(null)
@@ -98,7 +110,11 @@ async function checkoutNow() {
   await navigateTo('/checkout')
   busy.value = false
 }
-onMounted(() => { const t = useTrack(); t.ecommerce('view_item', { items: [t.item(p.value!)] }) })
+// GA4 view_item once the full product is known (it may arrive after mount on client navigation)
+let viewed = false
+function trackView() { if (viewed || !full.value) return; viewed = true; const t = useTrack(); t.ecommerce('view_item', { items: [t.item(full.value)] }) }
+onMounted(trackView)
+watch(full, trackView)
 
 // CAT-30: each section opens and closes on its own header only (no accordion), so the page never jumps.
 const openSecs = ref(new Set<string>(['description']))
@@ -109,8 +125,8 @@ function toggleSec(id: string) {
   openSecs.value = next
 }
 const sections = computed(() => [
-  { id: 'description', label: 'Details', body: p.value!.description || p.value!.short_desc },
-  { id: 'care', label: 'Fabric & care', body: p.value!.care_notes },
+  { id: 'description', label: 'Details', body: p.value?.description || p.value?.short_desc || '' },
+  { id: 'care', label: 'Fabric & care', body: p.value?.care_notes ?? '' },
   { id: 'delivery', label: 'Delivery & payment', body: '' }
 ].filter((t) => t.id === 'delivery' || t.body))
 
@@ -118,11 +134,12 @@ const sections = computed(() => [
 const wa = computed(() => waLink(s.value?.whatsapp_number))
 const phone = computed(() => s.value?.support_phones?.[0] || s.value?.whatsapp_number || '')
 const tel = computed(() => telLink(phone.value))
-const waHref = computed(() => (wa.value ? `${wa.value}?text=${encodeURIComponent(`Hi, I'm interested in "${p.value!.name}" (${origin}/product/${p.value!.slug})`)}` : ''))
+const waHref = computed(() => (wa.value ? `${wa.value}?text=${encodeURIComponent(`Hi, I'm interested in "${p.value?.name}" (${origin}/product/${slug})`)}` : ''))
 
 // REV-03: stars under the title. The Reviews tab refreshes them after it loads.
-const rating = ref(p.value!.rating ?? 0)
-const reviewCount = ref(p.value!.review_count ?? 0)
+const rating = ref(p.value?.rating ?? 0)
+const reviewCount = ref(p.value?.review_count ?? 0)
+watch(full, (f) => { if (f) { rating.value = f.rating ?? rating.value; reviewCount.value = f.review_count ?? reviewCount.value } })
 // CAT-32: bottom tabs. Reviews first, Order policy second (static page "order-policy", edited in Website content).
 const tab = ref<'reviews' | 'policy'>('reviews')
 const { data: policy } = useLazyAsyncData('page-order-policy', () => api<StaticPage>('/pages/order-policy/').catch(() => null), { server: false })
@@ -160,7 +177,9 @@ function tabKey(e: KeyboardEvent) {
           <template v-if="gallery.length > 1">
             <button data-zoom-ui type="button" class="gal-arrow left-3 md:left-4" aria-label="Previous photo" @click="step(-1)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
             <button data-zoom-ui type="button" class="gal-arrow right-3 md:right-4" aria-label="Next photo" @click="step(1)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
-            <div class="pointer-events-none absolute bottom-4 left-4 flex items-center gap-1.5 md:bottom-6 md:left-6" aria-hidden="true">
+            <!-- Many photos: a compact "3 / 13" counter instead of a dot row that would run into the zoom control on phones -->
+            <span v-if="gallery.length > 7" class="pointer-events-none absolute bottom-4 left-4 rounded-full bg-bg/85 px-2.5 py-1 text-xs font-medium tabular-nums text-ink shadow-pop backdrop-blur-sm md:bottom-6 md:left-6" aria-hidden="true">{{ active + 1 }} / {{ gallery.length }}</span>
+            <div v-else class="pointer-events-none absolute bottom-4 left-4 flex items-center gap-1.5 md:bottom-6 md:left-6" aria-hidden="true">
               <span v-for="(im, i) in gallery" :key="im.url" class="h-1.5 rounded-full bg-bg shadow-[0_0_0_0.5px_color-mix(in_srgb,var(--color-ink)_15%,transparent)] transition-all duration-300" :class="i === active ? 'w-5 opacity-100' : 'w-1.5 opacity-60'" />
             </div>
             <span class="sr-only" aria-live="polite">Photo {{ active + 1 }} of {{ gallery.length }}</span>
@@ -189,6 +208,7 @@ function tabKey(e: KeyboardEvent) {
             <span v-if="chosen" class="text-[13px] tracking-[0.06em] text-muted">SKU {{ chosen.sku }}</span>
           </div>
           <p v-if="p.short_desc" class="text-base leading-[1.7] text-body">{{ p.short_desc }}</p>
+          <div v-else-if="loadingFull" class="flex flex-col gap-2 pt-1" aria-hidden="true"><span class="sk h-3.5 w-full" /><span class="sk h-3.5 w-4/5" /></div>
         </div>
         <div v-if="p.sold_out" class="border border-border bg-cream p-3 text-center text-sm uppercase tracking-[0.16em]">Sold out</div>
 
@@ -248,13 +268,13 @@ function tabKey(e: KeyboardEvent) {
         <!-- CAT-29: delivery charges + order by phone / WhatsApp, right below the actions -->
         <div class="overflow-hidden rounded-[14px] border border-border bg-surface">
           <div class="grid grid-cols-2 divide-x divide-border">
-            <div class="flex items-start gap-3 p-4">
+            <div class="flex items-start gap-2.5 p-3 sm:gap-3 sm:p-4">
               <span class="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-cream text-gold"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V9l5-3v15M9 21V4l11 5v12M3 21h18M13 12h3M13 16h3" /></svg></span>
-              <div class="min-w-0"><div class="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Inside Dhaka</div><div class="mt-0.5 text-[17px] font-medium">{{ taka(s?.delivery_fee_inside_dhaka) }}</div><div v-if="s?.delivery_time_inside_dhaka" class="text-xs text-muted">{{ s.delivery_time_inside_dhaka }}</div></div>
+              <div class="min-w-0"><div class="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.08em] text-muted sm:tracking-[0.14em]">Inside Dhaka</div><div class="mt-0.5 text-[17px] font-medium">{{ taka(s?.delivery_fee_inside_dhaka) }}</div><div v-if="s?.delivery_time_inside_dhaka" class="text-xs text-muted">{{ s.delivery_time_inside_dhaka }}</div></div>
             </div>
-            <div class="flex items-start gap-3 p-4">
+            <div class="flex items-start gap-2.5 p-3 sm:gap-3 sm:p-4">
               <span class="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-cream text-gold"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 6.5h12v9h-12zM13.5 9.5h4l3 3.2v2.8h-7zM5.5 18.5a1.8 1.8 0 1 0 0-.1zM17 18.5a1.8 1.8 0 1 0 0-.1z" /></svg></span>
-              <div class="min-w-0"><div class="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Outside Dhaka</div><div class="mt-0.5 text-[17px] font-medium">{{ taka(s?.delivery_fee_outside_dhaka) }}</div><div v-if="s?.delivery_time_outside_dhaka" class="text-xs text-muted">{{ s.delivery_time_outside_dhaka }}</div></div>
+              <div class="min-w-0"><div class="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.08em] text-muted sm:tracking-[0.14em]">Outside Dhaka</div><div class="mt-0.5 text-[17px] font-medium">{{ taka(s?.delivery_fee_outside_dhaka) }}</div><div v-if="s?.delivery_time_outside_dhaka" class="text-xs text-muted">{{ s.delivery_time_outside_dhaka }}</div></div>
             </div>
           </div>
           <div v-if="wa || tel" class="flex flex-col gap-2.5 border-t border-border bg-cream/50 p-3 sm:flex-row">
@@ -270,7 +290,8 @@ function tabKey(e: KeyboardEvent) {
         </div>
 
         <!-- CAT-30: sections stay open until their own header is clicked -->
-        <div class="flex flex-col border-t border-border">
+        <div v-if="loadingFull" class="flex flex-col gap-3 border-t border-border pt-5" aria-hidden="true"><span class="sk h-4 w-24" /><span class="sk h-3.5 w-full" /><span class="sk h-3.5 w-11/12" /><span class="sk h-3.5 w-3/5" /></div>
+        <div v-else class="flex flex-col border-t border-border">
           <div v-for="t in sections" :key="t.id" class="border-b border-border">
             <button :id="`sec-h-${t.id}`" type="button" class="flex min-h-14 w-full items-center justify-between text-left text-[12.5px] font-semibold uppercase tracking-[0.16em]" :aria-expanded="openSecs.has(t.id)" :aria-controls="`sec-${t.id}`" @click="toggleSec(t.id)">
               {{ t.label }}
@@ -311,10 +332,39 @@ function tabKey(e: KeyboardEvent) {
       </div>
     </section>
 
-    <section v-if="p.related.length" class="pt-16 md:pt-24">
+    <section v-if="loadingFull" class="pt-16 md:pt-24" aria-hidden="true">
+      <span class="sk mb-8 block h-8 w-56" />
+      <div class="grid grid-cols-2 gap-x-3 gap-y-8 md:grid-cols-4 md:gap-6"><div v-for="n in 4" :key="n" class="flex flex-col gap-3"><span class="sk block aspect-[3/4] w-full" /><span class="sk h-3 w-1/3" /><span class="sk h-4 w-3/4" /></div></div>
+    </section>
+    <section v-else-if="p.related.length" class="pt-16 md:pt-24">
       <div class="mb-8 flex items-end justify-between md:mb-9"><div class="flex flex-col gap-3"><div class="eyebrow">Complete the set</div><h2 class="font-display text-h2 md:text-h2-lg">You may also love</h2></div><NuxtLink :to="`/shop/${p.category.slug}`" class="lnk">View all</NuxtLink></div>
       <div class="grid grid-cols-2 gap-x-3 gap-y-8 md:grid-cols-4 md:gap-6"><StoreProductCard v-for="r in p.related" :key="r.id" :product="r" /></div>
     </section>
+  </div>
+
+  <!-- Opened from a link without card data: full-page skeleton until the product arrives -->
+  <div v-else role="status" aria-label="Loading product">
+    <span class="sk block h-4 w-60" />
+    <section class="mt-5 grid gap-8 md:mt-7 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:gap-16" aria-hidden="true">
+      <div class="flex flex-col-reverse gap-3 md:flex-row md:gap-4">
+        <div class="flex gap-2.5 md:flex-col"><span v-for="n in 4" :key="n" class="sk block aspect-[84/104] w-16 md:w-[84px]" /></div>
+        <div class="sk aspect-[4/5] flex-1 rounded-[12px]">
+          <span class="absolute inset-0 z-[1] flex flex-col items-center justify-center gap-3 text-gold">
+            <svg class="sk-spin" width="40" height="40" viewBox="0 0 44 44"><circle cx="22" cy="22" r="18" fill="none" stroke="currentColor" stroke-width="2" opacity="0.18" /><circle cx="22" cy="22" r="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="28 200" /></svg>
+            <span class="text-[10.5px] font-medium uppercase tracking-[0.24em]">Loading</span>
+          </span>
+        </div>
+      </div>
+      <div class="flex flex-col gap-4">
+        <span class="sk h-3 w-28" /><span class="sk h-10 w-4/5" /><span class="sk h-4 w-40" /><span class="sk h-7 w-32" />
+        <span class="sk h-3.5 w-full" /><span class="sk h-3.5 w-3/4" />
+        <div class="mt-4 flex gap-3"><span v-for="n in 4" :key="n" class="sk h-[30px] w-[30px] rounded-full" /></div>
+        <div class="flex gap-2"><span v-for="n in 5" :key="n" class="sk h-11 w-[54px]" /></div>
+        <div class="mt-2 grid grid-cols-2 gap-2.5"><span class="sk h-[52px]" /><span class="sk h-[52px]" /></div>
+        <span class="sk h-28 rounded-[14px]" />
+      </div>
+    </section>
+    <span class="sr-only">Loading product…</span>
   </div>
 </template>
 
@@ -337,5 +387,12 @@ function tabKey(e: KeyboardEvent) {
 .policy-body :deep(p) { margin: 0.4em 0; }
 .policy-body :deep(ul) { margin: 0.4em 0; padding-left: 1.2em; list-style: disc; }
 .no-scrollbar { scrollbar-width: none; }
+/* Instant open (v1.12): skeleton blocks with a soft moving sheen while the product loads */
+.sk { position: relative; display: block; overflow: hidden; border-radius: 6px; background: var(--color-cream); }
+.sk::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 30%, color-mix(in srgb, var(--color-bg) 65%, transparent) 50%, transparent 70%); transform: translateX(-100%); animation: pdp-sheen 1.4s ease-in-out infinite; }
+.sk-spin { position: relative; z-index: 1; animation: pdp-spin 0.9s linear infinite; }
+@keyframes pdp-sheen { to { transform: translateX(100%); } }
+@keyframes pdp-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sk::after, .sk-spin { animation-duration: 3s; } }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 </style>

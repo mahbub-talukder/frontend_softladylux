@@ -25,13 +25,16 @@ watch(() => buy.added.value, (a) => {
 })
 const label = computed(() => (added.value ? 'Added to bag ✓' : 'Buy'))
 function openBuy() { if (canBuy.value) buy.open(p.value) }
+// v1.12 instant open: the product page paints from this card's data while the full product loads.
+const preview = useProductPreview()
+const remember = () => preview.remember(p.value)
 onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <template>
   <article ref="root" v-reveal class="card-zoom group flex w-full flex-col gap-3">
     <StoreTile :src="p.image?.url" :alt="p.image?.alt_text || p.name" :tile-key="p.id" :category="p.category.slug" ratio="3/4" :sizes="'xs:50vw md:33vw lg:25vw'">
-      <NuxtLink :to="`/product/${p.slug}`" class="absolute inset-0" :aria-label="p.name" />
+      <NuxtLink :to="`/product/${p.slug}`" class="absolute inset-0" :aria-label="p.name" @click="remember" />
       <div class="pointer-events-none absolute left-3.5 top-3.5 flex flex-col items-start gap-1.5">
         <span v-if="p.tag" class="bg-bg px-2.5 py-1.5 text-xs font-medium uppercase tracking-[0.14em] text-ink">{{ p.tag }}</span>
         <span v-if="p.discount_pct" class="bg-accent px-2.5 py-1.5 text-xs font-semibold tracking-[0.06em] text-primary-contrast">−{{ p.discount_pct }}%</span>
@@ -54,15 +57,15 @@ onBeforeUnmount(() => clearTimeout(timer))
     <span class="sr-only" role="status" aria-live="polite">{{ live }}</span>
     <div class="flex flex-col gap-1">
       <div class="text-xs uppercase tracking-[0.16em] text-muted">{{ p.subcategory?.name || p.category.name }}</div>
-      <NuxtLink :to="`/product/${p.slug}`" class="-my-1.5 block py-3 font-display text-lg font-medium leading-[1.2] transition-colors hover:text-accent md:text-[19px]">{{ p.name }}</NuxtLink>
+      <NuxtLink :to="`/product/${p.slug}`" class="-my-1.5 block py-3 font-display text-lg font-medium leading-[1.2] transition-colors hover:text-accent md:text-[19px]" @click="remember">{{ p.name }}</NuxtLink>
       <!-- REV-03 (v1.12): approved-review average and count; always one line tall so cards stay aligned (UI-05) -->
       <div class="-mt-1 flex h-4 items-center gap-1.5 text-xs text-muted">
         <StoreStars :value="p.rating ?? 0" :size="12" :label="`${p.name} rating`" />
         <span class="tabular-nums" :aria-label="`${p.review_count ?? 0} reviews`">({{ p.review_count ?? 0 }})</span>
       </div>
       <div class="flex items-center justify-between gap-2.5">
-        <div class="flex items-baseline gap-2.5 text-[15px]"><span class="font-medium">{{ taka(p.price) }}</span><s v-if="p.discount_pct" class="text-[13.5px] text-muted">{{ taka(p.compare_at_price) }}</s></div>
-        <div v-if="p.colors.length" class="flex gap-1.5" aria-label="Available colours"><span v-for="c in p.colors.slice(0, 4)" :key="c.name" :title="c.name" class="h-3 w-3 rounded-full border border-ink/30" :style="{ backgroundColor: swatch(c.hex, c.name) }" /></div>
+        <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[15px]"><span class="whitespace-nowrap font-medium">{{ taka(p.price) }}</span><s v-if="p.discount_pct" class="whitespace-nowrap text-[13.5px] text-muted">{{ taka(p.compare_at_price) }}</s></div>
+        <div v-if="p.colors.length" class="flex flex-none gap-1.5" aria-label="Available colours"><span v-for="c in p.colors.slice(0, 4)" :key="c.name" :title="c.name" class="h-3 w-3 rounded-full border border-ink/30" :style="{ backgroundColor: swatch(c.hex, c.name) }" /></div>
       </div>
     </div>
   </article>

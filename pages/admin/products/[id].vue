@@ -630,6 +630,7 @@ const serverErr = (k: string) => v.server[k]?.join(' ') ?? ''
 .vpick { border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-bg); overflow: hidden; }
 .vpick-sec { display: flex; flex-direction: column; gap: 0.9rem; padding: 1.1rem 1.25rem 1.25rem; }
 .vpick-sec + .vpick-sec { border-top: 1px solid var(--color-border); }
+@media (max-width: 639px) { .vpick-sec { padding: 0.9rem 0.85rem 1rem; } .vpick-foot { padding: 0.8rem 0.85rem; } .vpick-foot .btn { width: 100%; } }
 .vpick-head { display: flex; align-items: center; gap: 0.6rem; }
 .vpick-head h3 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.14em; color: var(--color-ink); }
 .vpick-step { display: inline-flex; height: 1.5rem; width: 1.5rem; align-items: center; justify-content: center; border-radius: 9999px; border: 1px solid var(--color-ink); font-size: 11px; font-weight: 600; }

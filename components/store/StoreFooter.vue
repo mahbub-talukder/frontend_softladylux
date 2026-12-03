@@ -12,7 +12,7 @@ const { data: pages } = await useAsyncData('footer-pages', async () => {
   const slugs = ['about', 'delivery-returns', 'privacy', 'terms']
   const out = await Promise.all(slugs.map((x) => api<StaticPage>(`/pages/${x}/`).catch(() => null)))
   return out.filter((p): p is StaticPage => !!p)
-})
+}, { getCachedData: reuseFetched }) // v1.12: fetched once per visit, not on every page change
 const ph = (v: string | undefined, label: string) => v || `[${label}]`
 const wa = computed(() => waLink(s.value?.whatsapp_number)) // 01… is turned into 8801… for wa.me
 // STF-UI-02 (v1.11): an icon for every configured social link (incl. Messenger and WhatsApp), brand colour on hover.

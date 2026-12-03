@@ -29,6 +29,8 @@ useSeoMeta({
 
 <template>
   <div class="min-h-screen bg-bg text-ink">
+    <!-- v1.12: slim progress bar for any storefront page change that takes more than a moment (fast ones never show it) -->
+    <NuxtLoadingIndicator color="var(--color-accent)" error-color="var(--color-accent)" :height="2" :throttle="150" />
     <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-surface focus:p-3">Skip to content</a>
     <StoreHeader />
     <main id="main" tabindex="-1" class="outline-none" :class="bleed ? '' : 'wrap py-6 md:py-9'"><slot /></main>
